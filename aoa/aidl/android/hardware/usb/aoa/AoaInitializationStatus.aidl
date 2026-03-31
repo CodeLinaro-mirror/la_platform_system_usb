@@ -39,4 +39,10 @@ parcelable AoaInitializationStatus {
      * 5 = SUCCESS
      */
     int openControlResult;
+
+    /**
+     * True if userspace AOA is disabled by the developer setting.
+     * Read from persist.sys.usb.force_disable_userspace_aoa by aoad.
+     */
+    boolean disabledByUser;
 }

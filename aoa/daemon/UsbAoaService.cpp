@@ -18,6 +18,7 @@
 
 #include "UsbAoaService.h"
 #include <android-base/logging.h>
+#include <android-base/properties.h>
 #include <linux/magic.h>
 #include "AccessoryLegacyBridgeThread.h"
 #include <sys/socket.h>
@@ -56,25 +57,36 @@ namespace android {
         mStatus.isFfsDirectoryPresent = false;
         mStatus.openControlResult = static_cast<int>(
             android::util::USB_USERSPACE_AOA_ENABLED__OPEN_CONTROL_RESULT__UNSPECIFIED);
+        mStatus.disabledByUser = true;
 
-        if (checkAccessoryFfsDirectories()) {
-            mStatus.isFfsDirectoryPresent = true;
-        } else {
-            LOG(ERROR) << "init aborted: FFS directories missing.";
-            return;
+        if (android::base::GetBoolProperty(
+            "persist.sys.usb.force_disable_userspace_aoa", false)) {
+            LOG(WARNING) << "Userspace AOA disabled by developer option";
+            return; // Exit early
         }
+
+        mStatus.disabledByUser = false;
+
+        if (!checkAccessoryFfsDirectories()) {
+            LOG(ERROR) << "init aborted: FFS directories missing.";
+            return; // Exit early
+        }
+
+        mStatus.isFfsDirectoryPresent = true;
 
         int result = openAccessoryControl();
         mStatus.openControlResult = result;
 
-        // 4. Start Monitor (only if Open succeeded)
-        if (result == static_cast<int>(
-                android::util::USB_USERSPACE_AOA_ENABLED__OPEN_CONTROL_RESULT__SUCCESS)) {
-            LOG(INFO) << "Initialization success. Starting monitor thread.";
-            startVendorControlRequestMonitor();
-        } else {
-            LOG(ERROR) << "init aborted:: Open control returned " << result;
+        if (result !=
+            static_cast<int>(
+                android::util::
+                    USB_USERSPACE_AOA_ENABLED__OPEN_CONTROL_RESULT__SUCCESS)) {
+          LOG(ERROR) << "init aborted:: Open control returned " << result;
+          return; // Exit early
         }
+
+        LOG(INFO) << "Initialization successful. Starting monitor thread...";
+        startVendorControlRequestMonitor();
     }
 
     binder::Status UsbAoaService::getInitializationStatus(
