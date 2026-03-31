@@ -318,6 +318,20 @@ namespace android {
                 PLOG(ERROR) << "could not create socket pair";
                 return binder::Status::fromServiceSpecificError(errno);
             }
+
+            // TODO (b/496899968): Make this scalable for larger or unknown packet sizes
+            int actual_sndbuf = 0;
+            socklen_t optlen = sizeof(actual_sndbuf);
+            if (getsockopt(fds[1], SOL_SOCKET, SO_SNDBUF, &actual_sndbuf, &optlen) == 0) {
+                if (actual_sndbuf < SOCKET_SNDBUF_SIZE) {
+                    int sndbuf = SOCKET_SNDBUF_SIZE;
+                    if (setsockopt(fds[1], SOL_SOCKET, SO_SNDBUF, &sndbuf, sizeof(sndbuf)) == -1) {
+                        PLOG(ERROR) << "could not set SO_SNDBUF for app socket";
+                    }
+                }
+            } else {
+                PLOG(ERROR) << "could not get SO_SNDBUF for app socket";
+            }
             bridgeFd.reset(fds[0]);
             appFd.reset(fds[1]);
         }
