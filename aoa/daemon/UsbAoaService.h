@@ -86,6 +86,12 @@ namespace android {
         bool checkAccessoryFfsDirectories();
         int openAccessoryControl();
         bool startVendorControlRequestMonitor();
+
+        /** Constants */
+         // padding for socket sndbuf to handle packet headers
+        static constexpr int SOCKET_SNDBUF_SIZE_PADDING = 512;
+        // 1 MB + padding
+        static constexpr int SOCKET_SNDBUF_SIZE = 1024 * 1024 + SOCKET_SNDBUF_SIZE_PADDING;
     };
 
 } // namespace android
