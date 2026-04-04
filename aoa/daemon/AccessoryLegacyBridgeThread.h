@@ -71,7 +71,7 @@ namespace android {
         [[maybe_unused]] aio_context_t mWriteCtx = 0;
 
         // Constants
-        static constexpr int USB_FFS_NUM_BUFS = 66; // Enough buffers to handle 1MiB of data + ZLP
+        static constexpr int USB_FFS_NUM_BUFS = 16;
         static constexpr int USB_FFS_BUF_SIZE = 16384;
         static constexpr int USB_FFS_ALL_BUFS_SIZE = USB_FFS_NUM_BUFS * USB_FFS_BUF_SIZE;
         static constexpr int USB_FFS_BUF_WRITE_OFFSET = USB_FFS_ALL_BUFS_SIZE;
