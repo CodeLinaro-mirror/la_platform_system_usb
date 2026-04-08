@@ -38,7 +38,7 @@ namespace android {
             LOG(ERROR) << "Could not get FFS bulk-in descriptor";
             return 512;
         } else {
-            LOG(INFO) <<"Got FFS max packet size: %d" << desc.wMaxPacketSize;
+            LOG(INFO) <<"Got FFS max packet size: " << desc.wMaxPacketSize;
             return desc.wMaxPacketSize;
         }
     }
