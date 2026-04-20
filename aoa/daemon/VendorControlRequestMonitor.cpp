@@ -494,7 +494,7 @@ namespace android {
                                                                    uint16_t index, uint16_t length,
                                                                    std::vector<char> &buf) {
         if (!isHidIdRegistered(hidId)) {
-            LOG(ERROR) << "Hid ID %u not registered." << hidId;
+            LOG(ERROR) << "HID ID not registered for setting HID descriptor: " << hidId;
             return false;
         }
 
@@ -541,7 +541,7 @@ namespace android {
     bool VendorControlRequestMonitor::handleSendHidEvent(int fd, uint16_t hidId, uint16_t length,
                                                          std::vector<char> &buf) {
         if (!isHidIdRegistered(hidId)) {
-            LOG(ERROR) << "Hid ID not registered: " << hidId;
+            LOG(ERROR) << "HID ID not registered for sending HID event: " << hidId;
             return false;
         }
 
