@@ -72,6 +72,7 @@ namespace android {
 
         // Called by VendorControlRequestMonitor when it receives ACCESSORY_START, etc.
         void notifyStateChange(android::hardware::usb::aoa::AccessoryHandshakeState state);
+        status_t dump(int fd, const Vector<String16>& args) override;
 
     private:
         std::mutex mLock;

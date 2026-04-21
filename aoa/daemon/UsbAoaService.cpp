@@ -29,6 +29,7 @@
 #include <selinux/android.h>
 #include <fcntl.h>
 #include <optional>
+#include <unistd.h>
 
 namespace android {
 
@@ -448,6 +449,52 @@ namespace android {
 
         *_aidl_return = mMonitor->getMaxPacketSize();
         return binder::Status::ok();
+    }
+
+    status_t UsbAoaService::dump(int fd, const Vector<String16>& /*args*/) {
+        dprintf(fd, "--- USB AOA Daemon (aoad) State ---\n");
+        dprintf(fd, "Daemon PID: %d\n", getpid());
+
+        int openControlResult, monitorMaxPacketSize = -1;
+        bool ffsPresent, disabledByUser, callbackRegistered, hasMonitor,
+             monitorRunning = false, monitorStartRequested = false, isLegacyBridgeActive = false;
+
+        {
+            std::lock_guard<std::mutex> bridgeLock(mAccessoryLegacyBridgeThreadMutex);
+            isLegacyBridgeActive = (mAccessoryLegacyBridgeThread != nullptr);
+        }
+
+        {
+            std::lock_guard<std::mutex> lock(mLock);
+
+            ffsPresent = mStatus.isFfsDirectoryPresent;
+            openControlResult = mStatus.openControlResult;
+            disabledByUser = mStatus.disabledByUser;
+            callbackRegistered = (mCallback != nullptr);
+
+            hasMonitor = (mMonitor != nullptr);
+            if (hasMonitor) {
+                monitorRunning = mMonitor->isRunning();
+                monitorStartRequested = mMonitor->isStartRequested();
+                monitorMaxPacketSize = mMonitor->getMaxPacketSize();
+            }
+        }
+
+        dprintf(fd, "Status: FFS Directories Present = %s\n", ffsPresent ? "true" : "false");
+        dprintf(fd, "Status: Open Control Result = %d\n", openControlResult);
+        dprintf(fd, "Status: Disabled by User = %s\n", disabledByUser ? "true" : "false");
+        dprintf(fd, "SystemServer Callback Registered: %s\n",
+                callbackRegistered ? "true" : "false");
+
+        if (hasMonitor) {
+            dprintf(fd, "Monitor: Running = %s\n", monitorRunning ? "true" : "false");
+            dprintf(fd, "Monitor: Start Requested = %s\n",monitorStartRequested ? "true" : "false");
+            dprintf(fd, "Monitor: Max Packet Size = %d\n", monitorMaxPacketSize);
+        } else {
+            dprintf(fd, "Monitor: NULL\n");
+        }
+        dprintf(fd, "Legacy Bridge Thread: %s\n", isLegacyBridgeActive ? "ACTIVE" : "INACTIVE");
+        return 0;
     }
 
 } // namespace android
