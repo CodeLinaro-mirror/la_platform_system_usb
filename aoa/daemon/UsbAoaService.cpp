@@ -17,8 +17,11 @@
 #define LOG_TAG "usbaoad"
 
 #include "UsbAoaService.h"
+#include <android-base/file.h>
 #include <android-base/logging.h>
+#include <android-base/parseint.h>
 #include <android-base/properties.h>
+#include <android-base/strings.h>
 #include <linux/magic.h>
 #include "AccessoryLegacyBridgeThread.h"
 #include <sys/socket.h>
@@ -52,8 +55,28 @@ namespace android {
         initialize();
     }
 
+    void UsbAoaService::initializeSocketBufferSizeLimit() {
+        std::string rmemContent, wmemContent;
+        int rmemMaxValue = 0, wmemMaxValue = 0;
+        if (android::base::ReadFileToString("/proc/sys/net/core/rmem_max", &rmemContent) &&
+            android::base::ReadFileToString("/proc/sys/net/core/wmem_max", &wmemContent) &&
+            android::base::ParseInt(android::base::Trim(rmemContent), &rmemMaxValue) &&
+            android::base::ParseInt(android::base::Trim(wmemContent), &wmemMaxValue)) {
+
+            // Kernel automatically doubles the limit so we divide by 2 before setting.
+            int min = std::min(rmemMaxValue, wmemMaxValue)/2;
+            if (min > 0) {
+                socket_buffer_size_limit = min;
+            }
+        }
+
+        LOG(INFO) << "socket_buff_size_limit initialized to: " << socket_buffer_size_limit;
+    }
+
     void UsbAoaService::initialize() {
         LOG(INFO) << "UsbAoaService initializing...";
+
+        initializeSocketBufferSizeLimit();
 
         mStatus.isFfsDirectoryPresent = false;
         mStatus.openControlResult = static_cast<int>(
@@ -313,6 +336,18 @@ namespace android {
         }
     }
 
+    void UsbAoaService::setSocketBufferSize(int fd, int opt, int socketIdx,
+                                            const std::string &optionName) {
+        const int targetSize = socket_buffer_size_limit;
+        if (setsockopt(fd, SOL_SOCKET, opt, &targetSize, sizeof(targetSize)) == -1) {
+            PLOG(ERROR) << "Could not set " << optionName << " to " << targetSize
+                        << " for index " << socketIdx;
+            return;
+        }
+
+        LOG(INFO) << "Successfully set " << optionName << " to " << targetSize
+                  << " for index " << socketIdx;
+    }
 
     binder::Status UsbAoaService::openAccessory(::android::os::ParcelFileDescriptor* _aidl_return) {
         // 1. Check if the Monitor is running
@@ -332,18 +367,9 @@ namespace android {
                 return binder::Status::fromServiceSpecificError(errno);
             }
 
-            // TODO (b/496899968): Make this scalable for larger or unknown packet sizes
-            int actual_sndbuf = 0;
-            socklen_t optlen = sizeof(actual_sndbuf);
-            if (getsockopt(fds[1], SOL_SOCKET, SO_SNDBUF, &actual_sndbuf, &optlen) == 0) {
-                if (actual_sndbuf < SOCKET_SNDBUF_SIZE) {
-                    int sndbuf = SOCKET_SNDBUF_SIZE;
-                    if (setsockopt(fds[1], SOL_SOCKET, SO_SNDBUF, &sndbuf, sizeof(sndbuf)) == -1) {
-                        PLOG(ERROR) << "could not set SO_SNDBUF for app socket";
-                    }
-                }
-            } else {
-                PLOG(ERROR) << "could not get SO_SNDBUF for app socket";
+            for (int i = 0; i < sizeof(fds)/sizeof(fds[0]); ++i) {
+                setSocketBufferSize(fds[i], SO_SNDBUF, i, "SO_SNDBUF");
+                setSocketBufferSize(fds[i], SO_RCVBUF, i, "SO_RCVBUF");
             }
             bridgeFd.reset(fds[0]);
             appFd.reset(fds[1]);

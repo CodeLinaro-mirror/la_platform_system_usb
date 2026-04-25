@@ -79,11 +79,17 @@ namespace android {
         sp<IUsbAoaCallback> mCallback;
         std::unique_ptr<VendorControlRequestMonitor> mMonitor;
 
+        /* This is set to a large placeholder value, its value is updated in
+         * initializeSocketBufferSizeLimit() */
+        int socket_buffer_size_limit = 100 * 1024 * 1024;
+
         std::mutex mAccessoryLegacyBridgeThreadMutex;
 
         std::unique_ptr<AccessoryLegacyBridgeThread> mAccessoryLegacyBridgeThread;
 
         void initialize();
+        void initializeSocketBufferSizeLimit();
+        void setSocketBufferSize(int fd, int opt, int socketIdx, const std::string& optionName);
         bool checkAccessoryFfsDirectories();
         int openAccessoryControl();
         bool startVendorControlRequestMonitor();
@@ -91,8 +97,6 @@ namespace android {
         /** Constants */
          // padding for socket sndbuf to handle packet headers
         static constexpr int SOCKET_SNDBUF_SIZE_PADDING = 512;
-        // 1 MB + padding
-        static constexpr int SOCKET_SNDBUF_SIZE = 1024 * 1024 + SOCKET_SNDBUF_SIZE_PADDING;
     };
 
 } // namespace android

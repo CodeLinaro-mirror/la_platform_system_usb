@@ -47,7 +47,7 @@ namespace android {
     private:
         void monitorLoop();
         int iobufSubmit(aio_context_t ctx, struct iocb **iocbs, int fd, char *buf, int length,
-                int evfd, bool read, int maxPacketSize);
+                int evfd, bool read, bool forceZlp = false);
         bool handleReadEvents();
         bool handleSocketInput();
 
@@ -64,17 +64,25 @@ namespace android {
         // AIO Context & Buffers
         std::vector<struct iocb> mIocb;
         std::vector<struct iocb*> mIocbs;
-        std::vector<char> mData;
+        std::vector<char> mReadData;
+        std::vector<char> mWriteData;
         std::vector<struct io_event> mEvents;
         android::base::unique_fd mReadEventFd;
         [[maybe_unused]] aio_context_t mReadCtx = 0;
         [[maybe_unused]] aio_context_t mWriteCtx = 0;
 
         // Constants
-        static constexpr int USB_FFS_NUM_BUFS = 66; // Enough buffers to handle 1MiB of data + ZLP
-        static constexpr int USB_FFS_BUF_SIZE = 16384;
-        static constexpr int USB_FFS_ALL_BUFS_SIZE = USB_FFS_NUM_BUFS * USB_FFS_BUF_SIZE;
-        static constexpr int USB_FFS_BUF_WRITE_OFFSET = USB_FFS_ALL_BUFS_SIZE;
+        static constexpr int USB_FFS_NUM_DATA_BUFS = 64; // Enough buffers to handle 1MiB of data
+        static constexpr int USB_FFS_SIZE_SINGLE_DATA_CHUNK = 16384;
+        static constexpr int USB_FFS_SIZE_TOTAL_DATA_CHUNKS =
+                USB_FFS_NUM_DATA_BUFS * USB_FFS_SIZE_SINGLE_DATA_CHUNK;
+
+        static constexpr int USB_FFS_NUM_READ_CTX_BUFS = USB_FFS_NUM_DATA_BUFS;
+        static constexpr int USB_FFS_NUM_WRITE_CTX_BUFS = USB_FFS_NUM_DATA_BUFS + 1; // data + ZLP
+        static constexpr int USB_FFS_NUM_TOTAL_CTX_BUFS =
+                USB_FFS_NUM_READ_CTX_BUFS + USB_FFS_NUM_WRITE_CTX_BUFS;
+        static constexpr int USB_FFS_OFFSET_WRITE_CTX_BUF = USB_FFS_NUM_READ_CTX_BUFS;
+
         [[maybe_unused]] struct timespec ZERO_TIMEOUT = {0, 0};
 
         DISALLOW_COPY_AND_ASSIGN(AccessoryLegacyBridgeThread);

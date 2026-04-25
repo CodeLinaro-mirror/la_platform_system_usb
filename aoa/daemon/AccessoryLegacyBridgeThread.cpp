@@ -29,16 +29,18 @@ namespace android {
               mAppSocketFd(std::move(app_socket_fd)),
               mMaxPacketSize(max_packet_size) {
 
-        mData.resize(USB_FFS_ALL_BUFS_SIZE * 2);
-        mIocb.resize(USB_FFS_NUM_BUFS * 2);
-        mIocbs.resize(USB_FFS_NUM_BUFS * 2);
-        mEvents.resize(USB_FFS_NUM_BUFS);
-        for (unsigned i = 0; i < USB_FFS_NUM_BUFS * 2; i++) {
+        mReadData.resize(USB_FFS_SIZE_TOTAL_DATA_CHUNKS);
+        mWriteData.resize(USB_FFS_SIZE_TOTAL_DATA_CHUNKS);
+
+        mIocb.resize(USB_FFS_NUM_TOTAL_CTX_BUFS);
+        mIocbs.resize(USB_FFS_NUM_TOTAL_CTX_BUFS);
+        mEvents.resize(USB_FFS_NUM_WRITE_CTX_BUFS); //Use write as that is always higher
+        for (unsigned i = 0; i < USB_FFS_NUM_TOTAL_CTX_BUFS; i++) {
             mIocbs[i] = &mIocb[i];
         }
 
-        if (io_setup(USB_FFS_NUM_BUFS, &mReadCtx) < 0 ||
-            io_setup(USB_FFS_NUM_BUFS, &mWriteCtx) < 0) {
+        if (io_setup(USB_FFS_NUM_READ_CTX_BUFS, &mReadCtx) < 0 ||
+            io_setup(USB_FFS_NUM_WRITE_CTX_BUFS, &mWriteCtx) < 0) {
             LOG(ERROR) << "unable to setup aio";
             return;
         }
@@ -83,11 +85,12 @@ namespace android {
         pollFds[2].events = POLLIN;
 
         struct iocb** read_iocbs = mIocbs.data();
-        char* read_buf = mData.data();
+        char* read_buf = mReadData.data();
         int ret;
 
-        ret = iobufSubmit(mReadCtx, read_iocbs, mFfsReadFd.get(), read_buf, USB_FFS_ALL_BUFS_SIZE,
-                          mReadEventFd.get(), true, mMaxPacketSize);
+        ret = iobufSubmit(mReadCtx, read_iocbs, mFfsReadFd.get(), read_buf,
+                          USB_FFS_SIZE_TOTAL_DATA_CHUNKS,
+                          mReadEventFd.get(), true);
         if (ret < 0) {
             LOG(ERROR) << "accessory legacy bridge initial read iobufSubmit failed";
             return;
@@ -145,25 +148,18 @@ namespace android {
 
     int AccessoryLegacyBridgeThread::iobufSubmit(aio_context_t ctx, struct iocb **iocbs, int fd,
                                                  char *buf, int length, int evfd, bool read,
-                                                 int maxPacketSize) {
+                                                 bool forceZlp) {
         int prepared_data_iocb_count = 0;
         size_t bytes_assigned = 0;
 
-        // Determine if a ZLP might be needed after this data transfer (only for writes)
-        bool zlp_conditionally_needed =
-                (!read && length > 0 && (length % static_cast<size_t>(maxPacketSize) == 0));
-
-        int max_iocbs_for_data_payload = USB_FFS_NUM_BUFS;
-        if (zlp_conditionally_needed) {
-            max_iocbs_for_data_payload = USB_FFS_NUM_BUFS - 1; // Reserve one slot for ZLP
-        }
-
+        int max_iocbs_for_data_payload = USB_FFS_NUM_DATA_BUFS;
         for (int j = 0; j < max_iocbs_for_data_payload; j++) {
             if (bytes_assigned >= length) {
                 break;
             }
             size_t current_chunk_size =
-                    std::min(static_cast<size_t>(USB_FFS_BUF_SIZE), length - bytes_assigned);
+                    std::min(static_cast<size_t>(USB_FFS_SIZE_SINGLE_DATA_CHUNK),
+                             length - bytes_assigned);
 
             io_prep(iocbs[j], fd, buf + bytes_assigned, current_chunk_size, /* offset= */ 0, read);
             iocbs[j]->aio_data = reinterpret_cast<uint64_t>(iocbs[j]);
@@ -182,20 +178,19 @@ namespace android {
         bool zlp_actually_appended = false;
 
         // TODO: b/440767232 - Implement rescheduled ZLP
-        if (prepared_data_iocb_count > 0 && zlp_conditionally_needed) {
-            if (prepared_data_iocb_count < USB_FFS_NUM_BUFS) { // Space for ZLP IOCB
-                io_prep_pwrite(iocbs[prepared_data_iocb_count], fd, nullptr, 0, 0); // ZLP
-                iocbs[prepared_data_iocb_count]->aio_data =
-                        reinterpret_cast<uint64_t>(iocbs[prepared_data_iocb_count]);
+        if (prepared_data_iocb_count > 0 && forceZlp && !read) {
+            // Space for ZLP IOCB, should always be true
+            io_prep_pwrite(iocbs[prepared_data_iocb_count], fd, nullptr, 0, 0); // ZLP
+            iocbs[prepared_data_iocb_count]->aio_data =
+                    reinterpret_cast<uint64_t>(iocbs[prepared_data_iocb_count]);
 
-                // TODO: b/440765338 - Improve use of eventfd path
-                if (evfd != -1) {
-                    iocbs[prepared_data_iocb_count]->aio_flags |= IOCB_FLAG_RESFD;
-                    iocbs[prepared_data_iocb_count]->aio_resfd = evfd;
-                }
-                total_iocbs_to_submit_in_batch++;
-                zlp_actually_appended = true;
+            // TODO: b/440765338 - Improve use of eventfd path
+            if (evfd != -1) {
+                iocbs[prepared_data_iocb_count]->aio_flags |= IOCB_FLAG_RESFD;
+                iocbs[prepared_data_iocb_count]->aio_resfd = evfd;
             }
+            total_iocbs_to_submit_in_batch++;
+            zlp_actually_appended = true;
         }
 
         int submitted_count = io_submit(ctx, total_iocbs_to_submit_in_batch, iocbs);
@@ -228,7 +223,8 @@ namespace android {
         }
 
         int num_events = TEMP_FAILURE_RETRY(
-                io_getevents(mReadCtx, 0, USB_FFS_NUM_BUFS, mEvents.data(), &ZERO_TIMEOUT));
+                io_getevents(mReadCtx, 0, USB_FFS_NUM_READ_CTX_BUFS,
+                             mEvents.data(), &ZERO_TIMEOUT));
         if (num_events < 0) {
             PLOG(ERROR) << "error getting events";
             return false;
@@ -259,7 +255,8 @@ namespace android {
 
             // Re-submit the iocb for another read
             io_prep_pread(completed_iocb, mFfsReadFd.get(),
-                          reinterpret_cast<char*>(completed_iocb->aio_buf), USB_FFS_BUF_SIZE, 0);
+                          reinterpret_cast<char*>(completed_iocb->aio_buf),
+                          USB_FFS_SIZE_SINGLE_DATA_CHUNK, 0);
             completed_iocb->aio_data = reinterpret_cast<uint64_t>(completed_iocb);
             completed_iocb->aio_flags |= IOCB_FLAG_RESFD;
             completed_iocb->aio_resfd = mReadEventFd.get();
@@ -278,38 +275,63 @@ namespace android {
     }
 
     bool AccessoryLegacyBridgeThread::handleSocketInput() {
-        char* write_buf = mData.data() + USB_FFS_BUF_WRITE_OFFSET;
-        int ret = read(mAppSocketFd.get(), write_buf, USB_FFS_ALL_BUFS_SIZE);
+        ssize_t messageSize = recv(mAppSocketFd.get(), nullptr, 0, MSG_PEEK | MSG_TRUNC);
+        if (messageSize > mWriteData.size()){
+            LOG(INFO) << "handleSocketInput: Resizing write data buffer to: " << messageSize;
+            mWriteData.resize(messageSize);
+        }
 
-        if (ret == 0) {
+        char* write_buf = mWriteData.data();
+        int retSize = recv(mAppSocketFd.get(), write_buf, mWriteData.size(), 0);
+
+        if (retSize == 0) {
             LOG(ERROR) << "accessory socket closed by client";
             return false;
         }
-        if (ret < 0) {
+        if (retSize < 0) {
             PLOG(ERROR) << "accessory socket read failed";
             return false;
         }
 
-        struct iocb** write_iocbs = mIocbs.data() + USB_FFS_NUM_BUFS;
-        ret = iobufSubmit(mWriteCtx, write_iocbs, mFfsWriteFd.get(), write_buf, ret, -1, false,
-                          mMaxPacketSize);
-        if (ret < 0) {
+        if (retSize != messageSize) {
+            LOG(ERROR) << "Read: " << retSize << "expected: " << messageSize;
             return false;
         }
 
-        int this_events =
-                TEMP_FAILURE_RETRY(io_getevents(mWriteCtx, ret, ret, mEvents.data(), nullptr));
-        if (this_events < ret) {
-            LOG(ERROR) << "got error waiting for write to complete, expected " << ret
-                       << " got " << this_events;
-            return false;
-        }
-        for (int i = 0; i < ret; i++) {
-            if (mEvents[i].res < 0) {
-                LOG(ERROR) << "got error event on " << i << " of " << ret
-                           << " write events: " << strerror(-mEvents[i].res);
+        // Batch writes to `USB_FFS_NUM_DATA_BUFS`bytes of data at a time.
+        int totalSent = 0;
+        bool isZlpNeeded = messageSize % static_cast<size_t>(mMaxPacketSize) == 0;
+        while(totalSent < messageSize) {
+            int batchSize = messageSize - totalSent;
+            batchSize = std::min(USB_FFS_SIZE_TOTAL_DATA_CHUNKS, batchSize);
+
+            struct iocb **write_iocbs = mIocbs.data() + USB_FFS_OFFSET_WRITE_CTX_BUF;
+            bool isLast = messageSize == batchSize + totalSent;
+            bool forceZlp = isLast && isZlpNeeded;
+            int nret = iobufSubmit(mWriteCtx, write_iocbs, mFfsWriteFd.get(),
+                                   write_buf + totalSent, batchSize, -1, false, forceZlp);
+            if (nret < 0) {
+                PLOG(ERROR) << "iobufSubmit returned: " << nret;
                 return false;
             }
+
+            int this_events =
+                    TEMP_FAILURE_RETRY(io_getevents(mWriteCtx, nret, nret,
+                                                    mEvents.data(), nullptr));
+            if (this_events < nret) {
+                LOG(ERROR) << "got error waiting for write to complete, expected " << nret
+                           << " got " << this_events;
+                return false;
+            }
+            for (int i = 0; i < nret; i++) {
+                if (mEvents[i].res < 0) {
+                    LOG(ERROR) << "got error event on " << i << " of " << nret
+                               << " write events: " << strerror(-mEvents[i].res);
+                    return false;
+                }
+            }
+
+            totalSent += batchSize;
         }
         return true;
     }
