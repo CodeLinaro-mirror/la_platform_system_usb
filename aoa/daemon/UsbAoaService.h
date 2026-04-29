@@ -74,6 +74,9 @@ namespace android {
         void notifyStateChange(android::hardware::usb::aoa::AccessoryHandshakeState state);
         status_t dump(int fd, const Vector<String16>& args) override;
 
+        // Called by VendorControlRequestMonitor when an error occurs during handshake.
+        void notifyHandshakeError(int errorCode);
+
     private:
         std::mutex mLock;
         sp<IUsbAoaCallback> mCallback;

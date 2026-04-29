@@ -345,6 +345,20 @@ namespace android {
         }
     }
 
+    void UsbAoaService::notifyHandshakeError(int errorCode) {
+        std::lock_guard<std::mutex> lock(mLock);
+        if (mCallback != nullptr) {
+            auto ret = mCallback->onHandshakeError(errorCode);
+            if (!ret.isOk()) {
+                LOG(ERROR) << "Failed to notify SystemServer of handshake error: " << errorCode;
+                mCallback = nullptr;
+            }
+        } else {
+            LOG(WARNING) << "Dropped AOA handshake error notification "
+                         << "(no callback registered): " << errorCode;
+        }
+    }
+
     binder::Status UsbAoaService::openAccessory(::android::os::ParcelFileDescriptor* _aidl_return) {
         // Check if the Monitor is running
         if (!mMonitor) {
