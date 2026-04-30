@@ -23,6 +23,7 @@
 
 #include <android/hardware/usb/aoa/AccessoryMetadata.h>
 #include <android/hardware/usb/aoa/AoaInitializationStatus.h>
+#include <android/hardware/usb/aoa/AoaStreamOutputHandle.h>
 #include <android/hardware/usb/aoa/BnUsbAoa.h>
 #include <android/hardware/usb/aoa/IUsbAoaCallback.h>
 #include <binder/BinderService.h>
@@ -67,6 +68,8 @@ namespace android {
         binder::Status openAccessoryForOutputStream(
                 ::android::os::ParcelFileDescriptor* _aidl_return) override;
         binder::Status getMaxPacketSize(int* _aidl_return) override;
+        binder::Status openAccessoryForOutputStreamEncapsulated(
+                ::android::hardware::usb::aoa::AoaStreamOutputHandle* _aidl_return) override;
 
         binder::Status setCallback(const sp<IUsbAoaCallback>& callback) override;
 
