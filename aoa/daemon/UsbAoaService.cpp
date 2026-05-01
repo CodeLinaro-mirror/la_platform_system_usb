@@ -86,14 +86,14 @@ namespace android {
         if (android::base::GetBoolProperty(
             "persist.sys.usb.force_disable_userspace_aoa", false)) {
             LOG(WARNING) << "Userspace AOA disabled by developer option";
-            return; // Exit early
+            return;
         }
 
         mStatus.disabledByUser = false;
 
         if (!checkAccessoryFfsDirectories()) {
             LOG(ERROR) << "init aborted: FFS directories missing.";
-            return; // Exit early
+            return;
         }
 
         mStatus.isFfsDirectoryPresent = true;
@@ -105,8 +105,8 @@ namespace android {
             static_cast<int>(
                 android::util::
                     USB_USERSPACE_AOA_ENABLED__OPEN_CONTROL_RESULT__SUCCESS)) {
-          LOG(ERROR) << "init aborted:: Open control returned " << result;
-          return; // Exit early
+          LOG(ERROR) << "init aborted: Open control returned " << result;
+          return;
         }
 
         LOG(INFO) << "Initialization successful. Starting monitor thread...";
@@ -232,7 +232,6 @@ namespace android {
                 android::util::USB_USERSPACE_AOA_ENABLED__OPEN_CONTROL_RESULT__SUCCESS);
     }
 
-    // Function to check if a given path is a functionfs mount point
     bool is_path_mounted_as_functionfs(const std::string& path) {
         struct statfs buf;
         if (statfs(path.c_str(), &buf) != 0) {
@@ -344,20 +343,17 @@ namespace android {
                         << " for index " << socketIdx;
             return;
         }
-
-        LOG(INFO) << "Successfully set " << optionName << " to " << targetSize
-                  << " for index " << socketIdx;
     }
 
     binder::Status UsbAoaService::openAccessory(::android::os::ParcelFileDescriptor* _aidl_return) {
-        // 1. Check if the Monitor is running
+        // Check if the Monitor is running
         if (!mMonitor) {
             LOG(ERROR) << "Vendor control monitor is not running";
             return binder::Status::fromServiceSpecificError(ENODEV);
         }
 
         LOG(INFO) << "Opening userspace accessory bridge";
-        // 2. Create Socket Pair (Bridge <-> App)
+        // Create Socket Pair (Bridge <-> App)
         android::base::unique_fd bridgeFd;
         android::base::unique_fd appFd;
         {
@@ -375,7 +371,7 @@ namespace android {
             appFd.reset(fds[1]);
         }
 
-        // 3. Open the FunctionFS Endpoints
+        // Open the FunctionFS Endpoints
         android::base::unique_fd readFd(open(FFS_ACCESSORY_EP1, O_RDONLY));
         if (readFd.get() < 0) {
             PLOG(ERROR) << "could not open " << FFS_ACCESSORY_EP1;
@@ -387,12 +383,11 @@ namespace android {
             return binder::Status::fromServiceSpecificError(errno);
         }
 
-        // 4. Get and Set Max Packet Size
         int maxPacketSize = get_max_packet_size(writeFd.get());
 
         mMonitor->setMaxPacketSize(maxPacketSize);
 
-        // 5. Start the Bridge Thread
+        // Start the Bridge Thread
         {
             std::lock_guard<std::mutex> lock(mAccessoryLegacyBridgeThreadMutex);
             mAccessoryLegacyBridgeThread = std::make_unique<AccessoryLegacyBridgeThread>(
@@ -412,7 +407,7 @@ namespace android {
 
     binder::Status UsbAoaService::openAccessoryForInputStream(
             ::android::os::ParcelFileDescriptor* _aidl_return) {
-        // 1. Lock and tear down bridge
+        // Lock and tear down bridge
         {
             std::lock_guard<std::mutex> lock(mAccessoryLegacyBridgeThreadMutex);
             if (mAccessoryLegacyBridgeThread) {
@@ -421,21 +416,21 @@ namespace android {
             }
         }
 
-        // 2. Open the Input Endpoint (EP1)
+        // Open the Input Endpoint (EP1)
         int readFd = open(FFS_ACCESSORY_EP1, O_RDONLY);
         if (readFd < 0) {
             PLOG(ERROR) << "could not open " << FFS_ACCESSORY_EP1;
             return binder::Status::fromServiceSpecificError(errno);
         }
 
-        // 3. Return the readFd to Java
+        // Return the readFd to Java
         _aidl_return->reset(android::base::unique_fd(readFd));
         return binder::Status::ok();
     }
 
     binder::Status UsbAoaService::openAccessoryForOutputStream(
             ::android::os::ParcelFileDescriptor* _aidl_return) {
-        // 1. Lock and tear down bridge
+        // Lock and tear down bridge
         {
             std::lock_guard<std::mutex> lock(mAccessoryLegacyBridgeThreadMutex);
             if (mAccessoryLegacyBridgeThread) {
@@ -444,17 +439,16 @@ namespace android {
             }
         }
 
-        // 2. Open the Output Endpoint (EP2)
+        // Open the Output Endpoint (EP2)
         int writeFd = open(FFS_ACCESSORY_EP2, O_WRONLY);
         if (writeFd < 0) {
             PLOG(ERROR) << "could not open " << FFS_ACCESSORY_EP2;
             return binder::Status::fromServiceSpecificError(errno);
         }
 
-        // 3. Get Max Packet Size from the kernel
         int maxPacketSize = get_max_packet_size(writeFd);
 
-        // 4. Update the Monitor (if running)
+        // Update the Monitor (if running)
         if (mMonitor) {
             mMonitor->setMaxPacketSize(maxPacketSize);
         } else {
@@ -462,7 +456,7 @@ namespace android {
             LOG(WARNING) << "Vendor monitor not running during openAccessoryForOutputStream";
         }
 
-        // 5. Return the writeFd to Java
+        // Return the writeFd to Java
         _aidl_return->reset(android::base::unique_fd(writeFd));
         return binder::Status::ok();
     }
