@@ -56,7 +56,7 @@ namespace android {
 
         mStatus.isFfsDirectoryPresent = false;
         mStatus.openControlResult = static_cast<int>(
-            android::util::USB_USERSPACE_AOA_ENABLED__OPEN_CONTROL_RESULT__UNSPECIFIED);
+            android::util::USB_USERSPACE_AOA_ENABLED__OPEN_CONTROL_RESULT__NOT_CALLED);
         mStatus.disabledByUser = true;
 
         if (android::base::GetBoolProperty(
