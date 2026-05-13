@@ -37,6 +37,7 @@ parcelable AoaInitializationStatus {
      * 3 = WRITE_STRING_FAILED
      * 4 = SELINUX_PERMISSION_FAILED
      * 5 = SUCCESS
+     * 6 = NOT_CALLED
      */
     int openControlResult;
 
