@@ -48,10 +48,27 @@ namespace android {
     }
 
     UsbAoaService::UsbAoaService(std::unique_ptr<VendorControlRequestMonitor> monitor)
-            : mMonitor(std::move(monitor)) {
+            : mMonitor(std::move(monitor)), mRunning(true) {
         CHECK(mMonitor != nullptr) << "Monitor must not be null"; // crash ok
         mMonitor->setService(this);
         initialize();
+        // Start background worker thread for processing notifications
+        mNotificationThread = std::thread(&UsbAoaService::notificationWorkerLoop, this);
+    }
+
+    UsbAoaService::~UsbAoaService() {
+        if (mMonitor) {
+            mMonitor.reset();
+        }
+        // Graceful shutdown of the worker thread
+        {
+            std::lock_guard<std::mutex> lock(mQueueMutex);
+            mRunning = false;
+        }
+        mQueueCv.notify_all();
+        if (mNotificationThread.joinable()) {
+            mNotificationThread.join();
+        }
     }
 
     void UsbAoaService::initializeSocketBufferSizeLimit() {
@@ -317,6 +334,46 @@ namespace android {
         } else {
             LOG(WARNING) << "Dropped AOA state notification (no callback registered): "
             << static_cast<int>(state);
+        }
+    }
+
+    // Pushes state to queue and notifies worker thread
+    void UsbAoaService::queueStateChange(AccessoryHandshakeState state) {
+        bool dropped = false;
+        {
+            std::lock_guard<std::mutex> lock(mQueueMutex);
+            // If the queue reaches maximum capacity, drop the oldest state
+            // to make room for the incoming state and prevent unbounded memory growth.
+            if (mStateQueue.size() >= MAX_STATE_QUEUE_SIZE) {
+                mStateQueue.pop();
+                dropped = true;
+            }
+            mStateQueue.push(state);
+        }
+        if (dropped) {
+            LOG(WARNING) << "AOA State queue full! Dropped oldest state to prevent OOM.";
+        }
+        mQueueCv.notify_one();
+    }
+
+    // Background worker to process notifications
+    void UsbAoaService::notificationWorkerLoop() {
+        while (true) {
+            AccessoryHandshakeState stateToNotify;
+            {
+                std::unique_lock<std::mutex> queueLock(mQueueMutex);
+                // Wait for work or shutdown signal
+                mQueueCv.wait(queueLock, [this]() {
+                    return !mStateQueue.empty() || !mRunning;
+                });
+                // Check for exit condition
+                if (!mRunning && mStateQueue.empty())
+                    return;
+                // Retrieve the item from queue
+                stateToNotify = mStateQueue.front();
+                mStateQueue.pop();
+            }
+            notifyStateChange(stateToNotify);
         }
     }
 
