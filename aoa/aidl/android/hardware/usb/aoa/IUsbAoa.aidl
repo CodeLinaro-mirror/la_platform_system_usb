@@ -18,6 +18,7 @@ package android.hardware.usb.aoa;
 import android.hardware.usb.aoa.IUsbAoaCallback;
 import android.hardware.usb.aoa.AccessoryMetadata;
 import android.hardware.usb.aoa.AoaInitializationStatus;
+import android.hardware.usb.aoa.AoaStreamOutputHandle;
 
 /**
  * Interface for the AOA daemon (aoad).
@@ -76,6 +77,14 @@ interface IUsbAoa {
      * @return The maximum packet size in bytes.
      */
     int getMaxPacketSize();
+
+    /**
+     * Opens the accessory data endpoint specifically for writing data (BULK OUT).
+     *
+     * @return An AoaStreamOutputHandle containing the ParcelFileDescriptor and max packet
+     * size for the output stream.
+     */
+    AoaStreamOutputHandle openAccessoryForOutputStreamEncapsulated();
 
     /**
      * Retrieves the accessory information strings (Manufacturer, Model, etc.)

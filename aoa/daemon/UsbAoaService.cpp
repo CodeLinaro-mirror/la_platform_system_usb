@@ -471,6 +471,41 @@ namespace android {
         return binder::Status::ok();
     }
 
+    binder::Status UsbAoaService::openAccessoryForOutputStreamEncapsulated(
+            ::android::hardware::usb::aoa::AoaStreamOutputHandle* _aidl_return) {
+        // Lock and tear down bridge
+        {
+            std::lock_guard<std::mutex> lock(mAccessoryLegacyBridgeThreadMutex);
+            if (mAccessoryLegacyBridgeThread) {
+                LOG(INFO) << "openAccessoryForOutputStreamEncapsulated: tearing down legacy bridge";
+                mAccessoryLegacyBridgeThread.reset();
+            }
+        }
+
+        // Open the Output Endpoint (EP2)
+        android::base::unique_fd writeFd(open(FFS_ACCESSORY_EP2, O_WRONLY));
+        if (writeFd.get() < 0) {
+            PLOG(ERROR) << "could not open " << FFS_ACCESSORY_EP2;
+            return binder::Status::fromServiceSpecificError(errno);
+        }
+
+        int maxPacketSize = get_max_packet_size(writeFd.get());
+
+        // Update the Monitor (if running)
+        if (mMonitor) {
+            mMonitor->setMaxPacketSize(maxPacketSize);
+        } else {
+            // Optional: Warn if monitor isn't running, but don't fail the stream open
+            LOG(WARNING) << "Vendor monitor not running during"
+                         << " openAccessoryForOutputStreamEncapsulated";
+        }
+
+        // Return the writeFd to Java via the AoaStreamOutputHandle wrapper
+        _aidl_return->fd.reset(std::move(writeFd));
+        _aidl_return->maxPacketSize = maxPacketSize;
+        return binder::Status::ok();
+    }
+
     status_t UsbAoaService::dump(int fd, const Vector<String16>& /*args*/) {
         dprintf(fd, "--- USB AOA Daemon (aoad) State ---\n");
         dprintf(fd, "Daemon PID: %d\n", getpid());
