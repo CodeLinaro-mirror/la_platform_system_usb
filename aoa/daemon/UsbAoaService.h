@@ -73,6 +73,11 @@ namespace android {
 
         binder::Status setCallback(const sp<IUsbAoaCallback>& callback) override;
 
+        // --- Core Implementation (for Rust reuse) ---
+        int openAccessoryCore();
+        int openAccessoryForInputStreamCore();
+        int openAccessoryForOutputStreamCore();
+
         // Called by VendorControlRequestMonitor when it receives ACCESSORY_START, etc.
         void notifyStateChange(android::hardware::usb::aoa::AccessoryHandshakeState state);
         status_t dump(int fd, const Vector<String16>& args) override;

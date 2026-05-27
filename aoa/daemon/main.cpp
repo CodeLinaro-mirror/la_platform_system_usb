@@ -35,7 +35,7 @@ using android::UsbAoaService;
 int main(int /*argc*/, char** argv) {
     android::base::InitLogging(argv, android::base::LogdLogger(android::base::SYSTEM));
 
-    LOG(INFO) << "aoa daemon starting up...";
+    LOG(INFO) << "cpp aoa daemon starting up...";
 
     sp<ProcessState> ps(ProcessState::self());
     ps->startThreadPool();

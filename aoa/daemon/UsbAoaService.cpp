@@ -344,7 +344,7 @@ namespace android {
         }
     }
 
-    binder::Status UsbAoaService::openAccessory(::android::os::ParcelFileDescriptor* _aidl_return) {
+    int UsbAoaService::openAccessoryCore() {
         LOG(INFO) << "Opening userspace accessory bridge";
         // Create Socket Pair (Bridge <-> App)
         android::base::unique_fd bridgeFd;
@@ -353,7 +353,7 @@ namespace android {
             int fds[2];
             if (socketpair(AF_UNIX, SOCK_SEQPACKET, 0, fds) == -1) {
                 PLOG(ERROR) << "could not create socket pair";
-                return binder::Status::fromServiceSpecificError(errno);
+                return -errno;
             }
 
             for (int i = 0; i < sizeof(fds)/sizeof(fds[0]); ++i) {
@@ -368,12 +368,12 @@ namespace android {
         android::base::unique_fd readFd(open(FFS_ACCESSORY_EP1, O_RDONLY));
         if (readFd.get() < 0) {
             PLOG(ERROR) << "could not open " << FFS_ACCESSORY_EP1;
-            return binder::Status::fromServiceSpecificError(errno);
+            return -errno;
         }
         android::base::unique_fd writeFd(open(FFS_ACCESSORY_EP2, O_WRONLY));
         if (writeFd.get() < 0) {
             PLOG(ERROR) << "could not open "<< FFS_ACCESSORY_EP2;
-            return binder::Status::fromServiceSpecificError(errno);
+            return -errno;
         }
 
         int maxPacketSize = get_max_packet_size(writeFd.get());
@@ -392,14 +392,19 @@ namespace android {
         }
         LOG(INFO) << "Successfully created userspace accessory bridge";
 
-        // .release() transfers ownership of the FD to the ParcelFileDescriptor (JAVA)
-        _aidl_return->reset(android::base::unique_fd(appFd.release()));
+        return appFd.release();
+    }
 
+    binder::Status UsbAoaService::openAccessory(::android::os::ParcelFileDescriptor* _aidl_return) {
+        int fd = openAccessoryCore();
+        if (fd < 0) {
+            return binder::Status::fromServiceSpecificError(-fd);
+        }
+        _aidl_return->reset(android::base::unique_fd(fd));
         return binder::Status::ok();
     }
 
-    binder::Status UsbAoaService::openAccessoryForInputStream(
-            ::android::os::ParcelFileDescriptor* _aidl_return) {
+    int UsbAoaService::openAccessoryForInputStreamCore() {
         // Lock and tear down bridge
         {
             std::lock_guard<std::mutex> lock(mAccessoryLegacyBridgeThreadMutex);
@@ -413,16 +418,23 @@ namespace android {
         int readFd = open(FFS_ACCESSORY_EP1, O_RDONLY);
         if (readFd < 0) {
             PLOG(ERROR) << "could not open " << FFS_ACCESSORY_EP1;
-            return binder::Status::fromServiceSpecificError(errno);
+            return -errno;
         }
 
-        // Return the readFd to Java
-        _aidl_return->reset(android::base::unique_fd(readFd));
+        return readFd;
+    }
+
+    binder::Status UsbAoaService::openAccessoryForInputStream(
+            ::android::os::ParcelFileDescriptor* _aidl_return) {
+        int fd = openAccessoryForInputStreamCore();
+        if (fd < 0) {
+            return binder::Status::fromServiceSpecificError(-fd);
+        }
+        _aidl_return->reset(android::base::unique_fd(fd));
         return binder::Status::ok();
     }
 
-    binder::Status UsbAoaService::openAccessoryForOutputStream(
-            ::android::os::ParcelFileDescriptor* _aidl_return) {
+    int UsbAoaService::openAccessoryForOutputStreamCore() {
         // Lock and tear down bridge
         {
             std::lock_guard<std::mutex> lock(mAccessoryLegacyBridgeThreadMutex);
@@ -436,7 +448,7 @@ namespace android {
         int writeFd = open(FFS_ACCESSORY_EP2, O_WRONLY);
         if (writeFd < 0) {
             PLOG(ERROR) << "could not open " << FFS_ACCESSORY_EP2;
-            return binder::Status::fromServiceSpecificError(errno);
+            return -errno;
         }
 
         int maxPacketSize = get_max_packet_size(writeFd);
@@ -444,8 +456,16 @@ namespace android {
         // Update the Monitor
         mMonitor->setMaxPacketSize(maxPacketSize);
 
-        // Return the writeFd to Java
-        _aidl_return->reset(android::base::unique_fd(writeFd));
+        return writeFd;
+    }
+
+    binder::Status UsbAoaService::openAccessoryForOutputStream(
+            ::android::os::ParcelFileDescriptor* _aidl_return) {
+        int fd = openAccessoryForOutputStreamCore();
+        if (fd < 0) {
+            return binder::Status::fromServiceSpecificError(-fd);
+        }
+        _aidl_return->reset(android::base::unique_fd(fd));
         return binder::Status::ok();
     }
 
