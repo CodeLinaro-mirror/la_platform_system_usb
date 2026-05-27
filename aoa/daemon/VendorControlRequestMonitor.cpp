@@ -16,6 +16,7 @@
 
 #include "VendorControlRequestMonitor.h"
 #include "UsbAoaService.h"
+#include <statslog.h>
 
 namespace android {
 
@@ -193,12 +194,15 @@ namespace android {
         buf.resize(length + 1);
         AccessoryHandshakeState accessoryControlState = AccessoryHandshakeState::UNKNOWN;
         bool updateAccessoryStateRequired = false;
+        int errorCode = 0;
 
         if ((type & USB_TYPE_MASK) == USB_TYPE_VENDOR) {
             switch (code) {
                 case ACCESSORY_GET_PROTOCOL: {
                     if (!handleAccessoryGetProtocol(value, index, length, buf) ||
                         !(type & USB_DIR_IN)) {
+                        errorCode = android::util::
+                                USB_ACCESSORY_HANDSHAKE_REPORTED__RESULT__HANDSHAKE_RESULT_ERR_MALFORMED_GET_PROTOCOL;
                         goto fail;
                     }
                     accessoryControlState = AccessoryHandshakeState::GET_PROTOCOL;
@@ -206,6 +210,8 @@ namespace android {
                 }
                 case ACCESSORY_SEND_STRING: {
                     if (!handleAccessorySendString(fd, index, length, buf) || (type & USB_DIR_IN)) {
+                        errorCode = android::util::
+                                USB_ACCESSORY_HANDSHAKE_REPORTED__RESULT__HANDSHAKE_RESULT_ERR_MALFORMED_SEND_STRING;
                         goto fail;
                     }
                     accessoryControlState = AccessoryHandshakeState::SEND_STRING;
@@ -214,6 +220,8 @@ namespace android {
                 case ACCESSORY_START: {
                     if (!handleAccessoryStart(fd, value, index, length, buf) ||
                         (type & USB_DIR_IN)) {
+                        errorCode = android::util::
+                                USB_ACCESSORY_HANDSHAKE_REPORTED__RESULT__HANDSHAKE_RESULT_ERR_MALFORMED_START;
                         goto fail;
                     }
                     accessoryControlState = AccessoryHandshakeState::START;
@@ -250,16 +258,22 @@ namespace android {
                 }
                 default:
                     LOG(ERROR) << "Unrecognized USB vendor request! " << (int)code;
+                    errorCode = android::util::
+                            USB_ACCESSORY_HANDSHAKE_REPORTED__RESULT__HANDSHAKE_RESULT_ERR_UNRECOGNIZED_REQUEST;
                     goto fail;
             }
         } else {
             LOG(ERROR) << "Unrecognized USB request type " << (int)type;
+            errorCode = android::util::
+                    USB_ACCESSORY_HANDSHAKE_REPORTED__RESULT__HANDSHAKE_RESULT_ERR_UNRECOGNIZED_REQUEST;
             goto fail;
         }
 
         if (type & USB_DIR_IN) {
             if (::write(fd, buf.data(), length) != length) {
                 LOG(ERROR) << "Usb error ctrlreq write data" ;
+                errorCode = android::util::
+                        USB_ACCESSORY_HANDSHAKE_REPORTED__RESULT__HANDSHAKE_RESULT_ERR_WRITE_CONTROL_DATA_FAILED;
                 goto fail;
             }
         }
@@ -277,6 +291,9 @@ namespace android {
 
         return;
         fail:
+        if (errorCode != 0 && mService) {
+            mService->notifyHandshakeError(errorCode);
+        }
         // stall control endpoint by applying opposite i/o
         if (type & USB_DIR_IN) {
             if (::read(fd, buf.data(), 0) != -1 || errno != EL2HLT) {

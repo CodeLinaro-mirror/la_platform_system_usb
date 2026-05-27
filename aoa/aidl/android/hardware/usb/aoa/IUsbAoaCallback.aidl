@@ -27,4 +27,11 @@ oneway interface IUsbAoaCallback {
      * @param state The new AccessoryState from the protocol handshake.
      */
     void onAccessoryStateChanged(in AccessoryHandshakeState state);
+
+    /**
+     * Called when a handshake error occurs.
+     *
+     * @param errorCode The specific error code.
+     */
+    void onHandshakeError(in int errorCode);
 }
