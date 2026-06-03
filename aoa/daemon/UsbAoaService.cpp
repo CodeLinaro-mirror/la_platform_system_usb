@@ -49,9 +49,8 @@ namespace android {
 
     UsbAoaService::UsbAoaService(std::unique_ptr<VendorControlRequestMonitor> monitor)
             : mMonitor(std::move(monitor)) {
-        if (mMonitor) {
-            mMonitor->setService(this);
-        }
+        CHECK(mMonitor != nullptr) << "Monitor must not be null"; // crash ok
+        mMonitor->setService(this);
         initialize();
     }
 
@@ -129,29 +128,20 @@ namespace android {
 
     binder::Status UsbAoaService::getAccessoryStrings(
             android::hardware::usb::aoa::AccessoryMetadata* _aidl_return) {
-        if (mMonitor) {
-            std::vector<std::string> rawStrings = mMonitor->getAccessoryStrings();
+        std::vector<std::string> rawStrings = mMonitor->getAccessoryStrings();
 
-            _aidl_return->manufacturer = toOptionalString16(rawStrings, 0);
-            _aidl_return->model        = toOptionalString16(rawStrings, 1);
-            _aidl_return->description  = toOptionalString16(rawStrings, 2);
-            _aidl_return->version      = toOptionalString16(rawStrings, 3);
-            _aidl_return->uri          = toOptionalString16(rawStrings, 4);
-            _aidl_return->serial       = toOptionalString16(rawStrings, 5);
-
-        } else {
-            LOG(WARNING) << "Cannot get accessory strings: mMonitor is null";
-        }
+        _aidl_return->manufacturer = toOptionalString16(rawStrings, 0);
+        _aidl_return->model        = toOptionalString16(rawStrings, 1);
+        _aidl_return->description  = toOptionalString16(rawStrings, 2);
+        _aidl_return->version      = toOptionalString16(rawStrings, 3);
+        _aidl_return->uri          = toOptionalString16(rawStrings, 4);
+        _aidl_return->serial       = toOptionalString16(rawStrings, 5);
 
         return binder::Status::ok();
     }
 
     binder::Status UsbAoaService::isStartRequested(bool* _aidl_return) {
-        if (mMonitor) {
-            *_aidl_return = mMonitor->isStartRequested();
-        } else {
-            *_aidl_return = false;
-        }
+        *_aidl_return = mMonitor->isStartRequested();
         return binder::Status::ok();
     }
 
@@ -300,14 +290,9 @@ namespace android {
             ufd.reset(-1);
             return false;
         }
-        if (mMonitor) {
-            LOG(INFO) << "Starting Vendor Control Monitor thread...";
-            mMonitor->start(std::move(ufd));
-            return true;
-        } else {
-            LOG(ERROR) << "Cannot start monitor: mMonitor is null";
-            return false;
-        }
+        LOG(INFO) << "Starting Vendor Control Monitor thread...";
+        mMonitor->start(std::move(ufd));
+        return true;
     }
 
     void UsbAoaService::notifyStateChange(AccessoryHandshakeState state) {
@@ -360,12 +345,6 @@ namespace android {
     }
 
     binder::Status UsbAoaService::openAccessory(::android::os::ParcelFileDescriptor* _aidl_return) {
-        // Check if the Monitor is running
-        if (!mMonitor) {
-            LOG(ERROR) << "Vendor control monitor is not running";
-            return binder::Status::fromServiceSpecificError(ENODEV);
-        }
-
         LOG(INFO) << "Opening userspace accessory bridge";
         // Create Socket Pair (Bridge <-> App)
         android::base::unique_fd bridgeFd;
@@ -462,13 +441,8 @@ namespace android {
 
         int maxPacketSize = get_max_packet_size(writeFd);
 
-        // Update the Monitor (if running)
-        if (mMonitor) {
-            mMonitor->setMaxPacketSize(maxPacketSize);
-        } else {
-            // Optional: Warn if monitor isn't running, but don't fail the stream open
-            LOG(WARNING) << "Vendor monitor not running during openAccessoryForOutputStream";
-        }
+        // Update the Monitor
+        mMonitor->setMaxPacketSize(maxPacketSize);
 
         // Return the writeFd to Java
         _aidl_return->reset(android::base::unique_fd(writeFd));
@@ -476,11 +450,6 @@ namespace android {
     }
 
     binder::Status UsbAoaService::getMaxPacketSize(int* _aidl_return) {
-        if (!mMonitor) {
-            *_aidl_return = -1;
-            return binder::Status::fromServiceSpecificError(1, "Monitor not initialized");
-        }
-
         *_aidl_return = mMonitor->getMaxPacketSize();
         return binder::Status::ok();
     }
@@ -505,14 +474,8 @@ namespace android {
 
         int maxPacketSize = get_max_packet_size(writeFd.get());
 
-        // Update the Monitor (if running)
-        if (mMonitor) {
-            mMonitor->setMaxPacketSize(maxPacketSize);
-        } else {
-            // Optional: Warn if monitor isn't running, but don't fail the stream open
-            LOG(WARNING) << "Vendor monitor not running during"
-                         << " openAccessoryForOutputStreamEncapsulated";
-        }
+        // Update the Monitor
+        mMonitor->setMaxPacketSize(maxPacketSize);
 
         // Return the writeFd to Java via the AoaStreamOutputHandle wrapper
         _aidl_return->fd.reset(std::move(writeFd));
@@ -525,7 +488,7 @@ namespace android {
         dprintf(fd, "Daemon PID: %d\n", getpid());
 
         int openControlResult, monitorMaxPacketSize = -1;
-        bool ffsPresent, disabledByUser, callbackRegistered, hasMonitor,
+        bool ffsPresent, disabledByUser, callbackRegistered,
              monitorRunning = false, monitorStartRequested = false, isLegacyBridgeActive = false;
 
         {
@@ -541,12 +504,9 @@ namespace android {
             disabledByUser = mStatus.disabledByUser;
             callbackRegistered = (mCallback != nullptr);
 
-            hasMonitor = (mMonitor != nullptr);
-            if (hasMonitor) {
-                monitorRunning = mMonitor->isRunning();
-                monitorStartRequested = mMonitor->isStartRequested();
-                monitorMaxPacketSize = mMonitor->getMaxPacketSize();
-            }
+            monitorRunning = mMonitor->isRunning();
+            monitorStartRequested = mMonitor->isStartRequested();
+            monitorMaxPacketSize = mMonitor->getMaxPacketSize();
         }
 
         dprintf(fd, "Status: FFS Directories Present = %s\n", ffsPresent ? "true" : "false");
@@ -555,13 +515,9 @@ namespace android {
         dprintf(fd, "SystemServer Callback Registered: %s\n",
                 callbackRegistered ? "true" : "false");
 
-        if (hasMonitor) {
-            dprintf(fd, "Monitor: Running = %s\n", monitorRunning ? "true" : "false");
-            dprintf(fd, "Monitor: Start Requested = %s\n",monitorStartRequested ? "true" : "false");
-            dprintf(fd, "Monitor: Max Packet Size = %d\n", monitorMaxPacketSize);
-        } else {
-            dprintf(fd, "Monitor: NULL\n");
-        }
+        dprintf(fd, "Monitor: Running = %s\n", monitorRunning ? "true" : "false");
+        dprintf(fd, "Monitor: Start Requested = %s\n",monitorStartRequested ? "true" : "false");
+        dprintf(fd, "Monitor: Max Packet Size = %d\n", monitorMaxPacketSize);
         dprintf(fd, "Legacy Bridge Thread: %s\n", isLegacyBridgeActive ? "ACTIVE" : "INACTIVE");
         return 0;
     }
