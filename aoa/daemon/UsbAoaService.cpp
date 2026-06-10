@@ -28,7 +28,6 @@
 #include <linux/usb/functionfs.h>
 #include <sys/ioctl.h>
 #include <statslog.h>
-#include <selinux/selinux.h>
 #include <selinux/android.h>
 #include <fcntl.h>
 #include <optional>
@@ -179,42 +178,21 @@ namespace android {
                     USB_USERSPACE_AOA_ENABLED__OPEN_CONTROL_RESULT__WRITE_STRING_FAILED);
         }
 
-        // To enable testing of the userspace AOA prior to the necessary kernel change
-        // landing on test devices, we allow this this check to continue if selinux is
-        // in permissive mode. This patch will be reverted once the kernel patch lands
-        // in the GKI kernels and populates to the necessary device kernel prebuilts.
-        int sel_status = security_getenforce();
-        // security_getenforce() returns 0 if permissive, 1 if enforcing, or a negative
-        // value if an error has occurred. In the error case, assume selinux is
-        // enforcing.
-        bool selinux_en = (sel_status != 0);
         int err = selinux_android_restorecon(FFS_ACCESSORY_EP1, 0);
         if (err < 0) {
             LOG(ERROR) << "Applying SELINUX labels to accessory EP1 failed: " << err;
-            if (selinux_en) {
-                LOG(ERROR) << "Selinux is enforcing, failed to apply label to accessory ep1, "
-                << "closing";
-                close(fd);
-                return static_cast<int>(
-                        android::util::
-                        USB_USERSPACE_AOA_ENABLED__OPEN_CONTROL_RESULT__SELINUX_PERMISSION_FAILED);
-            } else {
-                LOG(WARNING) <<"SELinux is permissive, continuing for testing purposes";
-            }
+            close(fd);
+            return static_cast<int>(
+                    android::util::
+                    USB_USERSPACE_AOA_ENABLED__OPEN_CONTROL_RESULT__SELINUX_PERMISSION_FAILED);
         }
         err = selinux_android_restorecon(FFS_ACCESSORY_EP2, 0);
         if (err < 0) {
             LOG(ERROR) << "Applying SELINUX labels to accessory EP2 failed: " << err;
-            if (selinux_en) {
-                LOG(ERROR) <<"Selinux is enforcing, failed to apply label to accessory ep2, "
-                << "closing";
-                close(fd);
-                return static_cast<int>(
-                        android::util::
-                        USB_USERSPACE_AOA_ENABLED__OPEN_CONTROL_RESULT__SELINUX_PERMISSION_FAILED);
-            } else {
-                LOG(WARNING) << "SELinux is permissive, continuing for testing purposes";
-            }
+            close(fd);
+            return static_cast<int>(
+                    android::util::
+                    USB_USERSPACE_AOA_ENABLED__OPEN_CONTROL_RESULT__SELINUX_PERMISSION_FAILED);
         }
 
         LOG(INFO) << "USB Accessory Descriptors written successfully";
