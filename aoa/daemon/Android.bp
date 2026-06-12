@@ -15,14 +15,11 @@ cc_library_static {
         "libasyncio",
         "android.hardware.usb.aoa-cpp",
     ],
-    cflags: [
-        "-Wall",
-        "-Werror",
-    ],
 }
 
 cc_binary {
-    name: "aoad",
+    name: "aoad_cc",
+    stem: "aoad",
     srcs: [
         "main.cpp",
     ],
@@ -43,13 +40,16 @@ cc_binary {
         "android.hardware.usb.aoa-cpp",
     ],
 
-    // Init script to start the daemon
-    init_rc: ["aoad.rc"],
-
     cflags: [
         "-Wall",
         "-Werror",
     ],
+
+    enabled: select(release_flag("RELEASE_AOAD_USE_RUST"), {
+        true: false,
+        default: true,
+    }),
+    init_rc: ["aoad.rc"],
 }
 
 cc_fuzz {
@@ -83,4 +83,126 @@ cc_fuzz {
         componentid: 1407286,
     },
     team: "trendy_team_android_usb",
+}
+
+rust_binary {
+    name: "aoad_rust",
+    stem: "aoad",
+    srcs: ["main.rs"],
+    rustlibs: [
+        "liblogger",
+        "liblog_rust",
+        "libaoa_svc_rs",
+        "android.hardware.usb.aoa-rust",
+        "libbinder_rs",
+    ],
+    edition: "2021",
+    enabled: select(release_flag("RELEASE_AOAD_USE_RUST"), {
+        true: true,
+        default: false,
+    }),
+    init_rc: ["aoad.rc"],
+}
+
+rust_library {
+    name: "libaoa_svc_rs",
+    srcs: ["lib.rs"],
+    crate_name: "aoa_svc_rs",
+    rustlibs: [
+        "android.hardware.usb.aoa-rust",
+        "libbinder_rs",
+        "liblog_rust",
+        "libcxx",
+    ],
+    static_libs: [
+        "libaoad_core",
+        "libaoad_rust_bridge_cpp",
+    ],
+    shared_libs: [
+        "libbase",
+        "libbinder",
+        "libbinder_ndk",
+        "liblog",
+        "libutils",
+        "libselinux",
+        "libstatslog",
+        "libasyncio",
+        "android.hardware.usb.aoa-cpp",
+        "libc++",
+    ],
+    edition: "2021",
+}
+
+rust_fuzz {
+    name: "aoad_rust_fuzzer",
+    srcs: [
+        "aoad_rust_fuzzer.rs",
+    ],
+    defaults: [
+        "service_fuzzer_defaults_rs",
+    ],
+    rustlibs: [
+        "libaoa_svc_rs",
+        "android.hardware.usb.aoa-rust",
+    ],
+    fuzz_config: {
+        description: "Fuzzer for the USB AOA (Android Open Accessory) daemon in Rust",
+        fuzzed_code_usage: "future_version",
+        service_privilege: "privileged",
+        vector: "local_privileges_required",
+        users: "multi_user",
+        cc: ["android-usb@google.com"],
+        componentid: 1407286,
+    },
+    team: "trendy_team_android_usb",
+}
+
+genrule {
+    name: "aoad_rust_bridge_code",
+    tools: ["cxxbridge"],
+    cmd: "$(location cxxbridge) $(in) > $(out)",
+    srcs: ["ffi.rs"],
+    out: ["aoad_cxx_bridge.cc"],
+}
+
+genrule {
+    name: "aoad_rust_bridge_header",
+    tools: ["cxxbridge"],
+    cmd: "$(location cxxbridge) $(in) --header > $(out)",
+    srcs: ["ffi.rs"],
+    out: ["aoad_cxx_bridge.h"],
+}
+
+cc_library_static {
+    name: "libaoad_rust_bridge_cpp",
+    srcs: [
+        "libaoad_wrapper.cpp",
+    ],
+    generated_headers: [
+        "cxx-bridge-header",
+        "aoad_rust_bridge_header",
+    ],
+    generated_sources: ["aoad_rust_bridge_code"],
+    static_libs: [
+        "libaoad_core",
+    ],
+    shared_libs: [
+        "libbase",
+        "libbinder",
+        "libbinder_ndk",
+        "liblog",
+        "libutils",
+        "libselinux",
+        "libstatslog",
+        "libasyncio",
+        "android.hardware.usb.aoa-cpp",
+    ],
+}
+
+phony {
+    name: "aoad",
+    required: select(release_flag("RELEASE_AOAD_USE_RUST"), {
+        true: ["aoad_rust"],
+        default: ["aoad_cc"],
+    }),
 }

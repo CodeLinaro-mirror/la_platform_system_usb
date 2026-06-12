@@ -28,7 +28,6 @@
 #include <linux/usb/functionfs.h>
 #include <sys/ioctl.h>
 #include <statslog.h>
-#include <selinux/selinux.h>
 #include <selinux/android.h>
 #include <fcntl.h>
 #include <optional>
@@ -179,42 +178,21 @@ namespace android {
                     USB_USERSPACE_AOA_ENABLED__OPEN_CONTROL_RESULT__WRITE_STRING_FAILED);
         }
 
-        // To enable testing of the userspace AOA prior to the necessary kernel change
-        // landing on test devices, we allow this this check to continue if selinux is
-        // in permissive mode. This patch will be reverted once the kernel patch lands
-        // in the GKI kernels and populates to the necessary device kernel prebuilts.
-        int sel_status = security_getenforce();
-        // security_getenforce() returns 0 if permissive, 1 if enforcing, or a negative
-        // value if an error has occurred. In the error case, assume selinux is
-        // enforcing.
-        bool selinux_en = (sel_status != 0);
         int err = selinux_android_restorecon(FFS_ACCESSORY_EP1, 0);
         if (err < 0) {
             LOG(ERROR) << "Applying SELINUX labels to accessory EP1 failed: " << err;
-            if (selinux_en) {
-                LOG(ERROR) << "Selinux is enforcing, failed to apply label to accessory ep1, "
-                << "closing";
-                close(fd);
-                return static_cast<int>(
-                        android::util::
-                        USB_USERSPACE_AOA_ENABLED__OPEN_CONTROL_RESULT__SELINUX_PERMISSION_FAILED);
-            } else {
-                LOG(WARNING) <<"SELinux is permissive, continuing for testing purposes";
-            }
+            close(fd);
+            return static_cast<int>(
+                    android::util::
+                    USB_USERSPACE_AOA_ENABLED__OPEN_CONTROL_RESULT__SELINUX_PERMISSION_FAILED);
         }
         err = selinux_android_restorecon(FFS_ACCESSORY_EP2, 0);
         if (err < 0) {
             LOG(ERROR) << "Applying SELINUX labels to accessory EP2 failed: " << err;
-            if (selinux_en) {
-                LOG(ERROR) <<"Selinux is enforcing, failed to apply label to accessory ep2, "
-                << "closing";
-                close(fd);
-                return static_cast<int>(
-                        android::util::
-                        USB_USERSPACE_AOA_ENABLED__OPEN_CONTROL_RESULT__SELINUX_PERMISSION_FAILED);
-            } else {
-                LOG(WARNING) << "SELinux is permissive, continuing for testing purposes";
-            }
+            close(fd);
+            return static_cast<int>(
+                    android::util::
+                    USB_USERSPACE_AOA_ENABLED__OPEN_CONTROL_RESULT__SELINUX_PERMISSION_FAILED);
         }
 
         LOG(INFO) << "USB Accessory Descriptors written successfully";
@@ -344,7 +322,7 @@ namespace android {
         }
     }
 
-    binder::Status UsbAoaService::openAccessory(::android::os::ParcelFileDescriptor* _aidl_return) {
+    int UsbAoaService::openAccessoryCore() {
         LOG(INFO) << "Opening userspace accessory bridge";
         // Create Socket Pair (Bridge <-> App)
         android::base::unique_fd bridgeFd;
@@ -353,7 +331,7 @@ namespace android {
             int fds[2];
             if (socketpair(AF_UNIX, SOCK_SEQPACKET, 0, fds) == -1) {
                 PLOG(ERROR) << "could not create socket pair";
-                return binder::Status::fromServiceSpecificError(errno);
+                return -errno;
             }
 
             for (int i = 0; i < sizeof(fds)/sizeof(fds[0]); ++i) {
@@ -368,12 +346,12 @@ namespace android {
         android::base::unique_fd readFd(open(FFS_ACCESSORY_EP1, O_RDONLY));
         if (readFd.get() < 0) {
             PLOG(ERROR) << "could not open " << FFS_ACCESSORY_EP1;
-            return binder::Status::fromServiceSpecificError(errno);
+            return -errno;
         }
         android::base::unique_fd writeFd(open(FFS_ACCESSORY_EP2, O_WRONLY));
         if (writeFd.get() < 0) {
             PLOG(ERROR) << "could not open "<< FFS_ACCESSORY_EP2;
-            return binder::Status::fromServiceSpecificError(errno);
+            return -errno;
         }
 
         int maxPacketSize = get_max_packet_size(writeFd.get());
@@ -392,14 +370,19 @@ namespace android {
         }
         LOG(INFO) << "Successfully created userspace accessory bridge";
 
-        // .release() transfers ownership of the FD to the ParcelFileDescriptor (JAVA)
-        _aidl_return->reset(android::base::unique_fd(appFd.release()));
+        return appFd.release();
+    }
 
+    binder::Status UsbAoaService::openAccessory(::android::os::ParcelFileDescriptor* _aidl_return) {
+        int fd = openAccessoryCore();
+        if (fd < 0) {
+            return binder::Status::fromServiceSpecificError(-fd);
+        }
+        _aidl_return->reset(android::base::unique_fd(fd));
         return binder::Status::ok();
     }
 
-    binder::Status UsbAoaService::openAccessoryForInputStream(
-            ::android::os::ParcelFileDescriptor* _aidl_return) {
+    int UsbAoaService::openAccessoryForInputStreamCore() {
         // Lock and tear down bridge
         {
             std::lock_guard<std::mutex> lock(mAccessoryLegacyBridgeThreadMutex);
@@ -413,16 +396,23 @@ namespace android {
         int readFd = open(FFS_ACCESSORY_EP1, O_RDONLY);
         if (readFd < 0) {
             PLOG(ERROR) << "could not open " << FFS_ACCESSORY_EP1;
-            return binder::Status::fromServiceSpecificError(errno);
+            return -errno;
         }
 
-        // Return the readFd to Java
-        _aidl_return->reset(android::base::unique_fd(readFd));
+        return readFd;
+    }
+
+    binder::Status UsbAoaService::openAccessoryForInputStream(
+            ::android::os::ParcelFileDescriptor* _aidl_return) {
+        int fd = openAccessoryForInputStreamCore();
+        if (fd < 0) {
+            return binder::Status::fromServiceSpecificError(-fd);
+        }
+        _aidl_return->reset(android::base::unique_fd(fd));
         return binder::Status::ok();
     }
 
-    binder::Status UsbAoaService::openAccessoryForOutputStream(
-            ::android::os::ParcelFileDescriptor* _aidl_return) {
+    int UsbAoaService::openAccessoryForOutputStreamCore() {
         // Lock and tear down bridge
         {
             std::lock_guard<std::mutex> lock(mAccessoryLegacyBridgeThreadMutex);
@@ -436,7 +426,7 @@ namespace android {
         int writeFd = open(FFS_ACCESSORY_EP2, O_WRONLY);
         if (writeFd < 0) {
             PLOG(ERROR) << "could not open " << FFS_ACCESSORY_EP2;
-            return binder::Status::fromServiceSpecificError(errno);
+            return -errno;
         }
 
         int maxPacketSize = get_max_packet_size(writeFd);
@@ -444,8 +434,16 @@ namespace android {
         // Update the Monitor
         mMonitor->setMaxPacketSize(maxPacketSize);
 
-        // Return the writeFd to Java
-        _aidl_return->reset(android::base::unique_fd(writeFd));
+        return writeFd;
+    }
+
+    binder::Status UsbAoaService::openAccessoryForOutputStream(
+            ::android::os::ParcelFileDescriptor* _aidl_return) {
+        int fd = openAccessoryForOutputStreamCore();
+        if (fd < 0) {
+            return binder::Status::fromServiceSpecificError(-fd);
+        }
+        _aidl_return->reset(android::base::unique_fd(fd));
         return binder::Status::ok();
     }
 
