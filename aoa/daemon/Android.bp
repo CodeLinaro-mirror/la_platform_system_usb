@@ -45,10 +45,7 @@ cc_binary {
         "-Werror",
     ],
 
-    enabled: select(release_flag("RELEASE_AOAD_USE_RUST"), {
-        true: false,
-        default: true,
-    }),
+    enabled: false,
     init_rc: ["aoad.rc"],
 }
 
@@ -97,10 +94,6 @@ rust_binary {
         "libbinder_rs",
     ],
     edition: "2021",
-    enabled: select(release_flag("RELEASE_AOAD_USE_RUST"), {
-        true: true,
-        default: false,
-    }),
     init_rc: ["aoad.rc"],
 }
 
@@ -201,8 +194,5 @@ cc_library_static {
 
 phony {
     name: "aoad",
-    required: select(release_flag("RELEASE_AOAD_USE_RUST"), {
-        true: ["aoad_rust"],
-        default: ["aoad_cc"],
-    }),
+    required: ["aoad_rust"],
 }
