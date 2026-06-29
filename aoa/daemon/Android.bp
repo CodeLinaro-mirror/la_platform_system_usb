@@ -17,73 +17,8 @@ cc_library_static {
     ],
 }
 
-cc_binary {
-    name: "aoad_cc",
-    stem: "aoad",
-    srcs: [
-        "main.cpp",
-    ],
-
-    static_libs: [
-        "libaoad_core",
-    ],
-
-    // Standard system includes
-    shared_libs: [
-        "libbase",
-        "libbinder",
-        "liblog",
-        "libutils",
-        "libselinux",
-        "libstatslog",
-        "libasyncio",
-        "android.hardware.usb.aoa-cpp",
-    ],
-
-    cflags: [
-        "-Wall",
-        "-Werror",
-    ],
-
-    enabled: false,
-    init_rc: ["aoad.rc"],
-}
-
-cc_fuzz {
-    name: "aoad_fuzzer",
-    defaults: [
-        "service_fuzzer_defaults",
-    ],
-    srcs: [
-        "aoad_fuzzer.cpp",
-    ],
-    static_libs: [
-        "libaoad_core",
-    ],
-    shared_libs: [
-        "libbase",
-        "libbinder",
-        "liblog",
-        "libutils",
-        "libselinux",
-        "libstatslog",
-        "libasyncio",
-        "android.hardware.usb.aoa-cpp",
-    ],
-    fuzz_config: {
-        description: "Fuzzer for the USB AOA (Android Open Accessory) daemon",
-        fuzzed_code_usage: "future_version",
-        service_privilege: "privileged",
-        vector: "local_privileges_required",
-        users: "multi_user",
-        cc: ["android-usb@google.com"],
-        componentid: 1407286,
-    },
-    team: "trendy_team_android_usb",
-}
-
 rust_binary {
-    name: "aoad_rust",
+    name: "aoad",
     stem: "aoad",
     srcs: ["main.rs"],
     rustlibs: [
@@ -127,7 +62,7 @@ rust_library {
 }
 
 rust_fuzz {
-    name: "aoad_rust_fuzzer",
+    name: "aoad_fuzzer",
     srcs: [
         "aoad_rust_fuzzer.rs",
     ],
@@ -190,9 +125,4 @@ cc_library_static {
         "libasyncio",
         "android.hardware.usb.aoa-cpp",
     ],
-}
-
-phony {
-    name: "aoad",
-    required: ["aoad_rust"],
 }
