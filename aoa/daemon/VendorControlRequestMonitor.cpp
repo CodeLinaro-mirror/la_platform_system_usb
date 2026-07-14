@@ -179,7 +179,8 @@ namespace android {
             mHidList.pop_back();
         }
         if (mService) {
-            mService->notifyStateChange(AccessoryHandshakeState::UNKNOWN);
+            // Use queue to deliver notification to avoid IPC under lock
+            mService->queueStateChange(AccessoryHandshakeState::UNKNOWN);
         }
     }
 
@@ -193,7 +194,6 @@ namespace android {
         std::vector<char> buf;
         buf.resize(length + 1);
         AccessoryHandshakeState accessoryControlState = AccessoryHandshakeState::UNKNOWN;
-        bool updateAccessoryStateRequired = false;
         int errorCode = 0;
 
         if ((type & USB_TYPE_MASK) == USB_TYPE_VENDOR) {
@@ -284,10 +284,15 @@ namespace android {
             accessoryControlState == AccessoryHandshakeState::SEND_STRING) {
 
                 mAccessoryFields.controlState = accessoryControlState;
-                updateAccessoryStateRequired = true;
+                if (mService) {
+                    // Use queue to deliver notification to avoid IPC under lock
+                    mService->queueStateChange(accessoryControlState);
+                } else {
+                    LOG(WARNING) << "Service not attached, dropping state: "
+                                 << static_cast<int>(accessoryControlState);
+                }
             }
         }
-        if (updateAccessoryStateRequired) updateAccessoryState(accessoryControlState);
 
         return;
         fail:
@@ -307,14 +312,6 @@ namespace android {
 
     }
 
-    void VendorControlRequestMonitor::updateAccessoryState(AccessoryHandshakeState newState) {
-        std::lock_guard<std::mutex> lock(mAccessoryFieldsMutex);
-        if (mService) {
-            mService->notifyStateChange(newState);
-        } else {
-            LOG(WARNING) << "Service not attached, dropping state: " << static_cast<int>(newState);
-        }
-    }
 
     android::base::unique_fd VendorControlRequestMonitor::getUhidFd() {
         return android::base::unique_fd(::open(UHID_PATH, O_RDWR | O_CLOEXEC));

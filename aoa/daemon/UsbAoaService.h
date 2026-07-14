@@ -28,10 +28,13 @@
 #include <android/hardware/usb/aoa/IUsbAoaCallback.h>
 #include <binder/BinderService.h>
 #include <binder/Status.h>
+#include <condition_variable>
 #include <memory>
 #include <mutex>
+#include <queue>
 #include <vector>
 #include <string>
+#include <thread>
 #include <utils/String16.h>
 #include <sys/vfs.h>
 #include <linux/magic.h>
@@ -53,6 +56,7 @@ namespace android {
         AoaInitializationStatus mStatus;
 
         explicit UsbAoaService(std::unique_ptr<VendorControlRequestMonitor> monitor);
+        ~UsbAoaService();
 
         // --- IUsbAoa AIDL Implementation ---
 
@@ -80,6 +84,8 @@ namespace android {
 
         // Called by VendorControlRequestMonitor when it receives ACCESSORY_START, etc.
         void notifyStateChange(android::hardware::usb::aoa::AccessoryHandshakeState state);
+        // Queues all state changes to be processed by the worker thread
+        void queueStateChange(android::hardware::usb::aoa::AccessoryHandshakeState state);
         status_t dump(int fd, const Vector<String16>& args) override;
 
         // Called by VendorControlRequestMonitor when an error occurs during handshake.
@@ -97,6 +103,13 @@ namespace android {
         std::mutex mAccessoryLegacyBridgeThreadMutex;
 
         std::unique_ptr<AccessoryLegacyBridgeThread> mAccessoryLegacyBridgeThread;
+        // Protected by mQueueMutex
+        std::queue<android::hardware::usb::aoa::AccessoryHandshakeState> mStateQueue;
+        std::mutex mQueueMutex;
+        std::condition_variable mQueueCv;
+        std::thread mNotificationThread;
+        // Protected by mQueueMutex
+        bool mRunning;
 
         void initialize();
         void initializeSocketBufferSizeLimit();
@@ -104,8 +117,11 @@ namespace android {
         bool checkAccessoryFfsDirectories();
         int openAccessoryControl();
         bool startVendorControlRequestMonitor();
+        void notificationWorkerLoop();
 
         /** Constants */
+        // Maximum number of pending state notifications before evicting oldest
+        static constexpr size_t MAX_STATE_QUEUE_SIZE = 50;
          // padding for socket sndbuf to handle packet headers
         static constexpr int SOCKET_SNDBUF_SIZE_PADDING = 512;
     };
