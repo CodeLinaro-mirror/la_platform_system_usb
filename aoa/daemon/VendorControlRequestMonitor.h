@@ -125,7 +125,6 @@ namespace android {
         bool handleSendHidEvent(int fd, uint16_t hidId, uint16_t length, std::vector<char> &buf);
 
         void handleControlRequest(int fd, const struct usb_ctrlrequest *setup);
-        void updateAccessoryState(AccessoryHandshakeState);
         void teardown();
         int setupEpoll(android::base::unique_fd &epollFd);
         void monitorLoop();
