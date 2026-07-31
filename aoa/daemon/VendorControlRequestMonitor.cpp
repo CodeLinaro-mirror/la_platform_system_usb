@@ -78,14 +78,14 @@ namespace android {
         ev.data.fd = mMonitorFd.get();
         ev.events = EPOLLIN;
         if (epoll_ctl(epollFd.get(), EPOLL_CTL_ADD, mMonitorFd.get(), &ev) != 0) {
-            PLOG(ERROR) << "epoll_ctl failed for ctrl request monitor fd;";
+            PLOG(ERROR) << "epoll_ctl failed for ctrl request monitor fd";
             return errno;
         }
 
         ev.data.fd = mShutdownPipefd[0];
         ev.events = EPOLLIN;
         if (epoll_ctl(epollFd.get(), EPOLL_CTL_ADD, mShutdownPipefd[0], &ev) != 0) {
-            PLOG(ERROR) << "epoll_ctl failed for ctrl request pipe fd;";
+            PLOG(ERROR) << "epoll_ctl failed for ctrl request pipe fd";
             return errno;
         }
 
@@ -99,24 +99,23 @@ namespace android {
         LOG(INFO) << "Monitoring vendor control requests...";
 
         if (epollFd.get() == -1) {
-            PLOG(ERROR) << "Vendor control request monitor epoll_create failed;";
-            return;
+            PLOG(FATAL) << "Vendor control request monitor epoll_create failed";
+            // Unreachable
         }
 
         if (setupEpoll(epollFd) != 0) {
-            LOG(ERROR) << "Vendor control request monitor setupEpoll failed!";
-            return;
+            LOG(FATAL) << "Vendor control request monitor setupEpoll failed!";
+            // Unreachable
         }
 
         struct epoll_event events[EPOLL_MAX_EVENTS];
         int nevents = 0;
         while (true) {
-            nevents = epoll_wait(epollFd.get(), events, EPOLL_MAX_EVENTS, -1);
+            nevents = TEMP_FAILURE_RETRY(epoll_wait(epollFd.get(), events, EPOLL_MAX_EVENTS, -1));
 
             if (nevents < 0) {
-                if (errno != EINTR)
-                    PLOG(ERROR) << "Vendor control request monitor epoll_wait failed;";
-                continue;
+                PLOG(FATAL) << "Vendor control request monitor epoll_wait failed";
+                // Unreachable
             }
 
             for (int i = 0; i < nevents; ++i) {

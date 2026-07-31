@@ -268,22 +268,20 @@ namespace android {
         int fd = ufd.get();
 
         if (fd < 0) {
-            PLOG(ERROR) << "Cannot open " << FFS_VENDOR_CTRL_REQUEST_EP0;
-            return false;
+            PLOG(FATAL) << "Cannot open " << FFS_VENDOR_CTRL_REQUEST_EP0;
+            // Unreachable
         }
 
         ssize_t ret = TEMP_FAILURE_RETRY(write(fd, &ctrl_desc, sizeof(ctrl_desc)));
         if (ret != sizeof(ctrl_desc)) {
-            PLOG(ERROR) << "Writing ctrl desc failed: " << ret;
-            ufd.reset(-1);
-            return false;
+            PLOG(FATAL) << "Writing ctrl desc failed: " << ret;
+            // Unreachable
         }
 
         ret = TEMP_FAILURE_RETRY(write(fd, &ctrl_strings, sizeof(ctrl_strings)));
         if (ret != sizeof(ctrl_strings)) {
-            PLOG(ERROR) << "Writing ctrl strings failed: " << ret;
-            ufd.reset(-1);
-            return false;
+            PLOG(FATAL) << "Writing ctrl strings failed: " << ret;
+            // Unreachable
         }
         LOG(INFO) << "Starting Vendor Control Monitor thread...";
         mMonitor->start(std::move(ufd));
